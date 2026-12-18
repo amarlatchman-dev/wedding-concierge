@@ -205,7 +205,7 @@ export class MapView {
       }
     };
     for (const a of areas) {
-      if (order.indexOf(a.kind) >= order.indexOf('lawn') && a.id !== 'scenic' && a.id !== 'poolgarden' && a.id !== 'jalsa' && a.id !== 'courtyard') drawPaths();
+      if (order.indexOf(a.kind) >= order.indexOf('lawn') && !a.underPaths && !['scenic', 'poolgarden', 'jalsa', 'courtyard'].includes(a.id)) drawPaths();
       const g = el('g', { class: `area area-${a.kind}` }, L);
       link(g, a);
       if (a.kind === 'grounds') { const sh = shape(a, g); sh.setAttribute('class', 'grounds-shadow'); }
@@ -237,18 +237,19 @@ export class MapView {
     const gr = map.areas.find((a) => a.kind === 'grounds');
     if (gr) { el('polygon', { points: gr.pts, class: 'boundary-outer' }, L); el('polygon', { points: gr.pts, class: 'boundary-inner' }, L); }
     // Cartouche, compass and road signs fill the empty corners.
-    const c = el('g', { class: 'cartouche' }, L);
+    const [ox, oy] = map.cartouche || [300, 150], [qx, qy] = map.compass || [300, 330];
+    const c = el('g', { class: 'cartouche', transform: `translate(${ox - 300} ${oy - 150})` }, L);
     const tt = el('text', { x: 300, y: 150, 'text-anchor': 'middle', class: 'carto-title' }, c); tt.textContent = map.title || 'Neejanand';
     const st = el('text', { x: 300, y: 196, 'text-anchor': 'middle', class: 'carto-sub' }, c); st.textContent = map.subtitle || 'LUXURIOUS RESORT · ANAND';
     el('path', { d: 'M180 222 H280 M320 222 H420', class: 'carto-rule' }, c);
     el('path', { d: 'M300 210 l8 12 l-8 12 l-8 -12 z', class: 'carto-orn' }, c);
-    const cp = el('g', { class: 'compass', transform: 'translate(300 330)' }, L);
+    const cp = el('g', { class: 'compass', transform: `translate(${qx} ${qy})` }, L);
     el('circle', { r: 46, class: 'compass-ring' }, cp); el('circle', { r: 38, class: 'compass-ring thin' }, cp);
     el('path', { d: 'M0 -40 L9 0 L0 40 L-9 0 Z', class: 'compass-needle' }, cp);
     el('path', { d: 'M-40 0 L0 7 L40 0 L0 -7 Z', class: 'compass-needle light' }, cp);
     const n = el('text', { y: -54, 'text-anchor': 'middle', class: 'compass-n' }, cp); n.textContent = 'N';
-    const road = el('text', { x: 1440, y: 1060, 'text-anchor': 'middle', class: 'road-label' }, L); road.textContent = 'Anand-Borsad Road  ⟶';
-    const road2 = el('text', { x: 1310, y: 1052, 'text-anchor': 'end', class: 'road-label' }, L); road2.textContent = 'Main Gate ↑';
+    const roads = map.roads || [{ x: 1440, y: 1060, text: 'Anand-Borsad Road  ⟶' }, { x: 1310, y: 1052, text: 'Main Gate ↑', anchor: 'end' }];
+    for (const rd of roads) el('text', { x: rd.x, y: rd.y, 'text-anchor': rd.anchor || 'middle', class: 'road-label' }, L).textContent = rd.text;
     this._apply();
   }
   highlightAreas(ids = []) {

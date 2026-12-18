@@ -6,8 +6,15 @@ import { MapView, markerCard } from './map.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view');
-const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+// Each wedding folder shares this origin, so saved choices are kept per folder. Rohan & Gazal's guests saved theirs before this, without a prefix.
+const FOLDER = location.pathname.split('/').slice(-2, -1)[0] || 'root';
+const store = {
+  get: (k) => { try { return localStorage.getItem(FOLDER + ':' + k) ?? (FOLDER === 'rohan-gazal' ? localStorage.getItem(k) : null); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(FOLDER + ':' + k, v); } catch {} },
+};
 let data, guest = null, tz, mapView = null;
+// What guests stay in: 'Cottage' by default, or e.g. 'Villa' or 'Room' via wedding.stayLabel.
+const stay = () => data?.wedding?.stayLabel || 'Cottage', yourStay = () => 'Your ' + stay().toLowerCase();
 
 const ICON = { pin: '📍', walk: '🚶', clock: '🕒' };
 const venueOf = (e) => markerById(data, e.venue);
@@ -16,6 +23,7 @@ const homeMarker = () => (guest ? cottageMarker(data, guest.cottage) : null) || 
 async function boot() {
   try {
     data = await loadData();
+    CATEGORIES.cottage.label = stay();
   } catch (e) {
     view.innerHTML = `<div class="wrap"><div class="empty"><h2>We couldn't load the wedding details</h2><p>Check your connection and try again.</p><button class="btn btn-primary" onclick="location.reload()">Retry</button></div></div>`;
     return;
@@ -61,7 +69,7 @@ function walkLine(e) {
   const v = venueOf(e), h = homeMarker();
   if (!v || !h) return '';
   const r = findRoute(data, h, v);
-  return r ? `${ICON.walk} ${r.minutes} min walk${guest ? ' from your cottage' : ''}` : '';
+  return r ? `${ICON.walk} ${r.minutes} min walk${guest ? ' from ' + yourStay().toLowerCase() : ''}` : '';
 }
 const timeRange = (e) => `${fmtTime(e.start, tz)}${e.end ? ` – ${fmtTime(e.end, tz)}` : ' onwards'}`;
 
@@ -89,9 +97,9 @@ function home() {
       <div class="eyebrow">${guest && !guest.self ? 'A warm welcome to' : 'A warm welcome'}</div>
       <div class="name">${guest && !guest.self ? esc(guest.family || guest.name) : 'Dear Guest'}</div>
       <p class="muted">${esc(w.welcome)}</p>
-      ${guest ? `<div class="stay" style="text-align:left"><div class="badge">${esc(guest.cottage)}</div><div style="flex:1"><div class="eyebrow">Your stay</div><div style="font:600 20px var(--serif)">Cottage ${esc(guest.cottage)}</div><a href="#/map/${esc(homeMarker()?.id || '')}" style="font-size:13px">View on resort map →</a></div></div>`
+      ${guest ? `<div class="stay" style="text-align:left"><div class="badge">${esc(guest.cottage)}</div><div style="flex:1"><div class="eyebrow">Your stay</div><div style="font:600 20px var(--serif)">${stay()} ${esc(guest.cottage)}</div><a href="#/map/${esc(homeMarker()?.id || '')}" style="font-size:13px">View on resort map →</a></div></div>`
       : cottagePicker()}
-      ${guest?.self ? `<p style="font-size:13px;margin-top:8px"><a href="#" id="chgCot">Not your cottage? Change it</a></p>` : ''}
+      ${guest?.self ? `<p style="font-size:13px;margin-top:8px"><a href="#" id="chgCot">Not your ${stay().toLowerCase()}? Change it</a></p>` : ''}
     </section>
     ${ev ? `<section class="card next" style="${themeStyle(ev)}">
       <div class="art" style="${data.wedding.art !== false ? `background-image:url(${th.art})` : `height:70px;background:linear-gradient(135deg, var(--rose-soft), transparent)`}">${rel ? `<span class="pill">${esc(rel)}</span>` : ''}</div>
@@ -127,8 +135,8 @@ function cottagePicker() {
   const blocks = data.markers.filter((m) => m.category === 'cottage').map((m) => m.code).sort((a, b) => parseInt(a) - parseInt(b));
   if (!blocks.length) return '';
   return `<form id="cotForm" class="stay" style="text-align:left;flex-wrap:wrap">
-    <div style="flex:1 1 100%"><div class="eyebrow">Where are you staying?</div><p class="muted" style="font-size:13px;margin:2px 0 8px">Choose your cottage to get walking times and directions from your door.</p></div>
-    <select id="cotBlock" style="flex:1" required><option value="">Cottage…</option>${blocks.map((b) => `<option>${esc(b)}</option>`).join('')}</select>
+    <div style="flex:1 1 100%"><div class="eyebrow">Where are you staying?</div><p class="muted" style="font-size:13px;margin:2px 0 8px">Choose your ${stay().toLowerCase()} to get walking times and directions from your door.</p></div>
+    <select id="cotBlock" style="flex:1" required><option value="">${stay()}…</option>${blocks.map((b) => `<option>${esc(b)}</option>`).join('')}</select>
     <select id="cotUnit" style="width:90px"><option value="">Unit</option>${['A', 'B', 'C', 'D'].map((u) => `<option>${u}</option>`).join('')}</select>
     <button class="btn btn-primary">Save</button></form>`;
 }
@@ -172,7 +180,7 @@ function schedule() {
 function mountMap() {
   view.innerHTML = `<div class="mapscreen"><div id="mapHost" style="position:absolute;inset:0"></div>
     <div class="map-top" id="mapTop"></div>
-    <div class="map-ctrl"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole map">⤢</button><a href="#/nav/" aria-label="Get directions" title="Directions" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--rose);color:var(--rose-ink);box-shadow:var(--shadow);text-decoration:none;font-size:20px">➜</a>${data.map.style === 'illustrated' ? '<button id="zorig" aria-label="Switch between illustrated and original map" title="Original resort map" style="font-size:15px">◐</button>' : ''}</div>
+    <div class="map-ctrl"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole map">⤢</button><a href="#/nav/" aria-label="Get directions" title="Directions" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--rose);color:var(--rose-ink);box-shadow:var(--shadow);text-decoration:none;font-size:20px">➜</a>${data.map.style === 'illustrated' && data.map.original !== false ? '<button id="zorig" aria-label="Switch between illustrated and original map" title="Original resort map" style="font-size:15px">◐</button>' : ''}</div>
     <div id="sheet"></div></div>`;
   mapView = new MapView($('#mapHost'), { src: data.map.src, width: data.map.width, height: data.map.height });
   let original = false;
@@ -190,7 +198,7 @@ function mapScreen(focusId) {
   const cats = ['all', ...Object.keys(CATEGORIES).filter((c) => data.markers.some((m) => m.category === c))];
   const draw = (sel) => {
     const list = data.markers.filter((m) => filter === 'all' ? (m.category !== 'cottage' || m.id === home?.id || m.id === sel) : m.category === filter || m.id === home?.id);
-    mv.drawMarkers(list.map((m) => (m.id === home?.id ? { ...m, label: 'Your cottage' } : m)), { highlight: [home?.id, sel], labels: filter === 'all' ? 'venue' : 'all' });
+    mv.drawMarkers(list.map((m) => (m.id === home?.id ? { ...m, label: yourStay() } : m)), { highlight: [home?.id, sel], labels: filter === 'all' ? 'venue' : 'all' });
     mv._hl = [home?.id, sel]; mv.highlightAreas(mv._hl);
   };
   $('#mapTop').innerHTML = cats.map((c) => `<span class="chip ${c === 'all' ? 'on' : ''}" data-c="${c}">${c === 'all' ? 'Highlights' : `<span class="dot" style="background:${CATEGORIES[c].color}"></span>${esc(CATEGORIES[c].label)}`}</span>`).join('');
@@ -200,8 +208,8 @@ function mapScreen(focusId) {
     draw(id);
     const r = home && home.id !== m.id ? findRoute(data, home, m) : null;
     $('#sheet').innerHTML = `<div class="sheet mini">${markerCard(m)}
-      ${m.id === home?.id ? '<p class="tag">Your cottage</p>' : ''}
-      ${r ? `<p class="muted">${ICON.walk} ${r.minutes} min walk from your cottage</p>` : ''}
+      ${m.id === home?.id ? `<p class="tag">${yourStay()}</p>` : ''}
+      ${r ? `<p class="muted">${ICON.walk} ${r.minutes} min walk from ${yourStay().toLowerCase()}</p>` : ''}
       ${m.id !== home?.id ? `<a class="btn btn-primary btn-block" style="margin-top:10px" href="#/nav/${esc(m.id)}">Directions</a>` : ''}</div>`;
   };
   mv.onMarker = show;
@@ -221,13 +229,13 @@ function nav(destId) {
   const mv = mountMap();
   const cottage = guest ? cottageMarker(data, guest.cottage) : null;
   const gpsOK = !!(data.map.geo?.length >= 2 && 'geolocation' in navigator);
-  let from = cottage ? { ...cottage, label: 'Your cottage', name: guest ? `your cottage (${guest.cottage})` : cottage.name } : markerById(data, 'gate');
+  let from = cottage ? { ...cottage, label: yourStay(), name: guest ? `${yourStay().toLowerCase()} (${guest.cottage})` : cottage.name } : markerById(data, 'gate');
   let fromMode = 'cottage', mode = 'walk', watchId = null, gpsNote = '';
   const places = data.markers.filter((m) => m.category !== 'cottage').sort((a, b) => a.name.localeCompare(b.name));
   const cottages = data.markers.filter((m) => m.category === 'cottage').sort((a, b) => parseInt(a.code) - parseInt(b.code) || a.name.localeCompare(b.name));
   // Grouped list of every place, venues first, then all cottages.
   const options = (selId, extra = '') => `${extra}<optgroup label="Venues & places">${places.map((p) => `<option value="${p.id}" ${selId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`
-    + `<optgroup label="Cottages">${cottages.map((p) => `<option value="${p.id}" ${selId === p.id ? 'selected' : ''}>${esc(p.name)}${p.id === cottage?.id ? ' (yours)' : ''}</option>`).join('')}</optgroup>`;
+    + `<optgroup label="${stay()}s">${cottages.map((p) => `<option value="${p.id}" ${selId === p.id ? 'selected' : ''}>${esc(p.name)}${p.id === cottage?.id ? ' (yours)' : ''}</option>`).join('')}</optgroup>`;
   const render = () => {
     const r = findRoute(data, from, dest, mode);
     mv.drawMarkers([dest, ...(from.id ? [from] : []), ...data.markers.filter((m) => m.category === 'venue' && m.id !== dest.id)], { highlight: [dest.id, from.id], dim: true });
@@ -247,7 +255,7 @@ function nav(destId) {
       <div class="row" style="gap:8px;margin-top:10px;align-items:flex-end">
         <div style="flex:1;display:grid;gap:8px">
           <label class="muted" style="font-size:13px">From
-            <select id="fromSel">${options(fromMode === 'gps' ? '' : (from.label === 'Your cottage' ? '__cottage' : from.id), (cottage ? `<option value="__cottage" ${from.label === 'Your cottage' ? 'selected' : ''}>Your cottage (${esc(guest.cottage)})</option>` : '') + (fromMode === 'gps' ? '<option value="__gps" selected>My location</option>' : ''))}</select></label>
+            <select id="fromSel">${options(fromMode === 'gps' ? '' : (from.label === yourStay() ? '__cottage' : from.id), (cottage ? `<option value="__cottage" ${from.label === yourStay() ? 'selected' : ''}>${yourStay()} (${esc(guest.cottage)})</option>` : '') + (fromMode === 'gps' ? '<option value="__gps" selected>My location</option>' : ''))}</select></label>
           <label class="muted" style="font-size:13px">To
             <select id="toSel">${options(dest.id)}</select></label>
         </div>
@@ -257,7 +265,7 @@ function nav(destId) {
         : `<p class="note">No ${mode === 'walk' ? 'walking' : 'vehicle'} route is mapped between these places yet. Please ask at Reception.</p>`}
       <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
         <div class="seg" id="modeSeg"><button data-m="walk" class="${mode === 'walk' ? 'on' : ''}">Walk</button><button data-m="vehicle" class="${mode === 'vehicle' ? 'on' : ''}">Vehicle</button></div>
-        ${gpsOK ? `<div class="seg" id="fromSeg"><button data-f="cottage" class="${fromMode === 'cottage' ? 'on' : ''}">From ${cottage ? 'cottage' : 'gate'}</button><button data-f="gps" class="${fromMode === 'gps' ? 'on' : ''}">From my location</button></div>` : ''}
+        ${gpsOK ? `<div class="seg" id="fromSeg"><button data-f="cottage" class="${fromMode === 'cottage' ? 'on' : ''}">From ${cottage ? stay().toLowerCase() : 'gate'}</button><button data-f="gps" class="${fromMode === 'gps' ? 'on' : ''}">From my location</button></div>` : ''}
       </div>
       ${gpsNote ? `<p class="note" style="margin-top:10px">${esc(gpsNote)}</p>` : ''}
       ${steps.length ? `<ol class="steps">${steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ol>` : ''}
@@ -269,10 +277,10 @@ function nav(destId) {
     $('#swap').onclick = () => {
       if (fromMode === 'gps' || !from.id) return;
       const oldFrom = markerById(data, from.id); stopGps(); fromMode = 'cottage';
-      from = dest.id === cottage?.id ? { ...cottage, label: 'Your cottage', name: `your cottage (${guest.cottage})` } : dest;
+      from = dest.id === cottage?.id ? { ...cottage, label: yourStay(), name: `${yourStay().toLowerCase()} (${guest.cottage})` } : dest;
       dest = oldFrom; history.replaceState(null, '', '#/nav/' + dest.id); render();
     };
-    $('#fromSel').onchange = (e) => { const v = e.target.value; stopGps(); fromMode = 'cottage'; from = v === '__cottage' ? { ...cottage, label: 'Your cottage', name: `your cottage (${guest.cottage})` } : markerById(data, v); render(); };
+    $('#fromSel').onchange = (e) => { const v = e.target.value; stopGps(); fromMode = 'cottage'; from = v === '__cottage' ? { ...cottage, label: yourStay(), name: `${yourStay().toLowerCase()} (${guest.cottage})` } : markerById(data, v); render(); };
     $('#fromSeg') && ($('#fromSeg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.f === 'gps') startGps(); else { stopGps(); fromMode = 'cottage'; from = cottage || markerById(data, 'gate'); render(); } });
   };
   const stopGps = () => { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; mv.drawYou(null); gpsNote = ''; };
@@ -282,14 +290,14 @@ function nav(destId) {
       const p = geoToMap(data.map, pos.coords.latitude, pos.coords.longitude);
       const inside = p && p.x > -50 && p.y > -50 && p.x < data.map.width + 50 && p.y < data.map.height + 50;
       if (!inside || pos.coords.accuracy > 60) {
-        gpsNote = inside ? `GPS is not accurate enough right now (±${Math.round(pos.coords.accuracy)} m), so directions start from your cottage.` : "You don't seem to be at the resort, so directions start from your cottage.";
+        gpsNote = inside ? `GPS is not accurate enough right now (±${Math.round(pos.coords.accuracy)} m), so directions start from ${yourStay().toLowerCase()}.` : `You don't seem to be at the resort, so directions start from ${yourStay().toLowerCase()}.`;
         fromMode = 'cottage'; from = cottage || markerById(data, 'gate'); mv.drawYou(null); render(); return;
       }
       const first = fromMode !== 'gps';
       fromMode = 'gps'; gpsNote = ''; from = { ...p, name: 'your location' };
       mv.drawYou(p, pos.coords.accuracy / (data.map.metersPerPixel || 0.3));
       if (first) render(); else { const r = findRoute(data, from, dest, mode); mv.drawRoute(r?.points); }
-    }, () => { gpsNote = 'Location permission was not given, so directions start from your cottage.'; stopGps(); fromMode = 'cottage'; render(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    }, () => { gpsNote = `Location permission was not given, so directions start from ${yourStay().toLowerCase()}.`; stopGps(); fromMode = 'cottage'; render(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   };
   requestAnimationFrame(render);
 }
