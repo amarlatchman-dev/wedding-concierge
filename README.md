@@ -12,6 +12,8 @@ The site is live at `https://amarlatchman-dev.github.io/wedding-concierge/<folde
 A new wedding starts without invitation artwork (`wedding.art: false`) and with the original-image map. An illustrated map, like Rohan & Gazal's (`tools/areas.mjs`), has to be traced by hand for each venue.
 Note: a GitHub publishing token can write to every folder in the repo.
 
+**Seat finder demo:** `demo/seat-finder/index.html` is a self-contained seating site (search, browse, menu, floor plan) with a made-up couple, guests and ballroom, plus a Navy / Berry / Emerald theme switcher. Use it to show couples. Never put real guest names in it.
+
 Inside each wedding folder:
 - `index.html`: guest app. Personal links look like `index.html#/g/<token>`.
 - `admin.html`: admin dashboard (password protected).
